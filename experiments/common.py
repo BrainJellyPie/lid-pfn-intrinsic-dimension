@@ -1,4 +1,4 @@
-"""Shared paths, data splits and helpers for the experiment scripts."""
+"""Folders, division of the synthetic manifolds, and functions used by several experiments."""
 import argparse
 import os
 import pickle
@@ -12,11 +12,11 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from lidpfn.model import LIDPFN, three_choice_statistics  # noqa: E402
+from lidpfn.model import LIDPFN, three_choice_statistics
 
-CHUNK_SEED = 60000            # chunk c of the training set is drawn with seed CHUNK_SEED + c
-CHUNK_SIZE = 1000
-SPLIT = dict(train=list(range(30)) + list(range(46, 56)), val=56, scale=57, calib=58, test=59)
+FIRST_SEED = 60000            # file c of the synthetic manifolds is drawn with seed FIRST_SEED + c
+FILE_SIZE = 1000              # manifolds per file
+DIVISION = dict(train=list(range(30)) + list(range(46, 56)), stopping=56, comparison=57, calibration=58, test=59)
 BENCH_VALIDATION_SEED = 2
 BENCH_TEST_SEEDS = (3, 4, 5, 6)
 
@@ -25,7 +25,7 @@ def parser(description):
     p = argparse.ArgumentParser(description=description)
     p.add_argument("--work", default=os.path.join(ROOT, "work"), help="folder for generated data, models and results")
     p.add_argument("--quick", action="store_true",
-                   help="small run that checks the installation in minutes; its numbers differ from those of the paper")
+                   help="use a few small data sets, to check the installation; the numbers then differ from the article")
     return p
 
 
@@ -45,10 +45,11 @@ def load(filename):
         return pickle.load(fh)
 
 
-def load_chunks(folder, chunks):
+def load_manifolds(folder, files):
+    """Statistics, dimensions and properties of the synthetic manifolds in the numbered files."""
     keys = ("F", "Y", "N", "D", "latent", "map", "stretch", "noise")
     parts = {k: [] for k in keys}
-    for c in np.atleast_1d(chunks):
+    for c in np.atleast_1d(files):
         z = np.load(os.path.join(folder, "c%03d.npz" % c), allow_pickle=True)
         for k in keys:
             parts[k].append(z[k])
@@ -59,10 +60,13 @@ def load_model(args):
     return LIDPFN.load(path(args, "lidpfn_model.pkl"))
 
 
-def benchmark_samples(seed, n, noise=0.0, unique=True, limit=None):
-    """The 24 benchmark manifolds of scikit-dimension: list of (name, true dimension, points)."""
+def benchmark_samples(seed, n, noise=0.0, unique=True, limit=None, noise_type="uniform"):
+    """The 24 benchmark manifolds of scikit-dimension: list of (name, true dimension, points).
+
+    noise: width of the uniform noise, or standard deviation of the Gaussian noise (noise_type "normal"), in every coordinate.
+    """
     import skdim
-    bm = skdim.datasets.BenchmarkManifolds(random_state=seed)
+    bm = skdim.datasets.BenchmarkManifolds(random_state=seed, noise_type=noise_type)
     data = bm.generate(name="all", n=n, noise=noise)
     truth = bm.truth["Intrinsic Dimension"].to_dict()
     out = []
@@ -77,7 +81,7 @@ def benchmark_samples(seed, n, noise=0.0, unique=True, limit=None):
 def lidpfn_columns(model, f3, level=0.9):
     r = model.from_statistics(f3, level)
     return {"LID-PFN": r["estimate"], "Anchor": r["anchor"], "lower": r.get("lower"), "upper": r.get("upper"),
-            "log_sigma": r.get("log_sigma")}
+            "log_error_size": r.get("log_error_size")}
 
 
 def int_list(text):

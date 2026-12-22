@@ -35,3 +35,11 @@ def summary(estimates, truth, clusters=None, n_boot=4000, ref="LID-PFN", seed=0)
         out["ratio_low"] = np.quantile(ratio, 0.025, axis=0)
         out["ratio_high"] = np.quantile(ratio, 0.975, axis=0)
     return out.sort_values("mean_rel_err_%")
+
+
+def paired_interval(diff, units, n_boot=4000, seed=0):
+    """95% bootstrap interval of the mean difference, over units (manifolds)."""
+    per = pd.Series(np.asarray(diff, float)).groupby(np.asarray(units)).mean().values
+    rng = np.random.default_rng(seed)
+    boot = per[rng.integers(0, len(per), (n_boot, len(per)))].mean(axis=1)
+    return np.quantile(boot, 0.025), np.quantile(boot, 0.975)

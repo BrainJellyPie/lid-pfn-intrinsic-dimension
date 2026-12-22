@@ -23,7 +23,7 @@ def load_base(kind, key, data_dir):
     """
     if kind == "photo":
         from skimage import data, color, transform
-        im = getattr(data, key)()
+        im = data.stereo_motorcycle()[0] if key == "motorcycle" else getattr(data, key)()
         im = color.rgb2gray(im) if im.ndim == 3 else im.astype(float) / (255.0 if im.max() > 1 else 1.0)
         im = transform.rescale(im, 256.0 / min(im.shape), anti_aliasing=True)
         cy, cx = im.shape[0] // 2, im.shape[1] // 2

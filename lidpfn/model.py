@@ -1,4 +1,4 @@
-"""LID-PFN: anchor, correction model, error-scale model and conformal intervals."""
+"""LID-PFN: anchor, correction model, error-size model and conformal intervals."""
 import pickle
 import warnings
 import numpy as np
@@ -42,11 +42,23 @@ def fit_member(f_train, y_train, f_val, y_val, variant="full", objective="l1", s
     g = lgb.LGBMRegressor(objective=objective, n_estimators=5000, learning_rate=0.03, num_leaves=31, min_child_samples=20,
                           subsample=0.8, subsample_freq=1, colsample_bytree=0.8, reg_lambda=1.0, n_jobs=1, verbose=-1,
                           random_state=seed)
-    with warnings.catch_warnings():               # newer LightGBM versions announce a renamed argument for eval_set
+    with warnings.catch_warnings():               # LightGBM 4.7 warns about the name of the argument eval_set
         warnings.simplefilter("ignore")
         g.fit(x, np.log(y_train) - c, eval_set=[(xv, np.log(y_val) - cv)],
               eval_metric="l1" if objective == "l1" else "l2", callbacks=[lgb.early_stopping(200, verbose=False)])
     return g
+
+
+def cross_fitted_errors(f, y, f_val, y_val, folds=5, seed=0, variant="full"):
+    """Errors log d - log estimate of the training manifolds, each from a model trained without that manifold."""
+    fold = np.random.default_rng(seed).permutation(len(y)) % folds
+    err = np.zeros(len(y))
+    for k in range(folds):
+        out = fold == k
+        g = fit_member(f[~out], y[~out], f_val, y_val, variant=variant, seed=k)
+        x, c = model_inputs(f[out], variant)
+        err[out] = np.log(y[out]) - c - g.predict(x)
+    return err
 
 
 def three_choice_statistics(x, seeds=CENTER_SEEDS, n_centers=1000):
@@ -54,8 +66,8 @@ def three_choice_statistics(x, seeds=CENTER_SEEDS, n_centers=1000):
 
 
 class LIDPFN:
-    def __init__(self, members, scale_model=None, quantiles=None, variant="full"):
-        self.members, self.scale_model, self.quantiles, self.variant = members, scale_model, quantiles, variant
+    def __init__(self, members, error_model=None, quantiles=None, variant="full"):
+        self.members, self.error_model, self.quantiles, self.variant = members, error_model, quantiles, variant
 
     # ------------------------------------------------------------------ training
     @classmethod
@@ -63,12 +75,12 @@ class LIDPFN:
         members = [fit_member(f_train, y_train, f_val, y_val, variant=variant, seed=s) for s in range(n_members)]
         return cls(members, variant=variant)
 
-    def fit_scale(self, f, y):
+    def fit_error_size(self, f, errors):
         """Boosted model of the log absolute log error, which sets the width of the intervals."""
         import lightgbm as lgb
         x, _ = model_inputs(f, self.variant)
-        a = np.abs(np.log(y) - self.log_estimate(f))
-        self.scale_model = lgb.LGBMRegressor(n_estimators=600, learning_rate=0.03, num_leaves=31, min_child_samples=40,
+        a = np.abs(errors)
+        self.error_model = lgb.LGBMRegressor(n_estimators=600, learning_rate=0.03, num_leaves=31, min_child_samples=40,
                                              subsample=0.8, subsample_freq=1, colsample_bytree=0.8, n_jobs=1, verbose=-1,
                                              random_state=0).fit(x, np.log(a + 1e-3))
         return self
@@ -76,7 +88,7 @@ class LIDPFN:
     def calibrate(self, f3, y):
         """Split conformal quantiles from data sets given by their statistics at three choices of center points."""
         m = np.array([self.log_estimate(f).mean() for f in f3])
-        s = np.array([self.sigma(f).mean() for f in f3])
+        s = np.array([self.error_size(f).mean() for f in f3])
         scores = np.abs(np.log(y) - m) / s
         n = len(scores)
         self.quantiles = {a: float(np.quantile(scores, min(1.0, np.ceil((n + 1) * (1 - a)) / n))) for a in ALPHAS}
@@ -87,9 +99,9 @@ class LIDPFN:
         x, c = model_inputs(stats, self.variant)
         return c + np.mean([g.predict(x) for g in self.members], axis=0)
 
-    def sigma(self, stats):
+    def error_size(self, stats):
         x, _ = model_inputs(stats, self.variant)
-        return np.exp(self.scale_model.predict(x))
+        return np.exp(self.error_model.predict(x))
 
     def from_statistics(self, f3, level=0.9):
         """Estimate and interval from the statistics of one data set at several choices of center points."""
@@ -97,18 +109,19 @@ class LIDPFN:
         m = self.log_estimate(f3).mean()
         out = dict(estimate=float(np.exp(m)), anchor=float(np.exp(anchor_log(f3).mean())))
         out["integer"] = max(1, int(np.floor(out["estimate"] + 0.5)))
-        if self.scale_model is not None and self.quantiles is not None:
-            s = self.sigma(f3).mean()
+        if self.error_model is not None and self.quantiles is not None:
+            s = self.error_size(f3).mean()
             q = self.quantiles[round(1 - level, 2)]
-            out.update(lower=float(np.exp(m - q * s)), upper=float(np.exp(m + q * s)), log_sigma=float(np.log(s)))
+            out.update(lower=float(np.exp(m - q * s)), upper=float(np.exp(m + q * s)), log_error_size=float(np.log(s)))
         return out
 
     def estimate(self, x, level=0.9, max_points=6000, n_subsets=5, subset_size=5000, seed=0):
         """Estimate the intrinsic dimension of the point cloud x (N x D).
 
-        Data sets larger than max_points receive the median over random subsets of subset_size points.
+        Repeated points are removed first. Data sets larger than max_points receive the median over random subsets
+        of subset_size points.
         """
-        x = np.asarray(x, dtype=np.float64)
+        x = np.unique(np.asarray(x, dtype=np.float64), axis=0)
         if len(x) <= max_points:
             return self.from_statistics(three_choice_statistics(x), level)
         rng = np.random.default_rng(seed)
@@ -121,23 +134,23 @@ class LIDPFN:
     # ------------------------------------------------------------------ storage
     def save(self, path):
         with open(path, "wb") as fh:
-            pickle.dump(dict(members=self.members, scale_model=self.scale_model, quantiles=self.quantiles,
+            pickle.dump(dict(members=self.members, error_model=self.error_model, quantiles=self.quantiles,
                              variant=self.variant), fh)
 
     @classmethod
     def load(cls, path):
         with open(path, "rb") as fh:
             s = pickle.load(fh)
-        return cls(s["members"], s["scale_model"], s["quantiles"], s["variant"])
+        return cls(s["members"], s["error_model"], s["quantiles"], s["variant"])
 
 
-def regenerate_three_choice(chunk_seed, size, **prior_kwargs):
-    """Rebuild the manifolds of one training-set chunk and return their statistics at three choices of center points."""
-    rng = np.random.default_rng(chunk_seed)
+def statistics_at_three_choices(seed, size, **prior_kwargs):
+    """Draw the manifolds of one file again and return their statistics at three choices of center points."""
+    rng = np.random.default_rng(seed)
     f3, y = [], []
     for _ in range(size):
         x, d, _ = sample_manifold(rng, **prior_kwargs)
-        rng.integers(1 << 30)                      # the seed used for the stored single-choice statistics
+        rng.integers(1 << 30)                      # random number that fixes the center points of the stored statistics
         f3.append(three_choice_statistics(x))
         y.append(d)
     return np.array(f3), np.array(y)

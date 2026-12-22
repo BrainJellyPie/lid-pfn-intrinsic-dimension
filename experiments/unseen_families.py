@@ -1,12 +1,12 @@
-"""Manifold families and densities absent from the prior and from the benchmark, and two chaotic attractors."""
+"""Manifold families and densities absent from the prior, at two sets of dimensions, and two chaotic attractors."""
 import numpy as np
 import pandas as pd
 import skdim
 from sklearn.metrics import roc_auc_score
 
 from common import parser, path, save, load_model
-from lidpfn.baselines import l2n2, fci
-from lidpfn.families import unseen_set
+from lidpfn.classical_estimators import l2n2, fci, geomle
+from lidpfn.families import unseen_set, further_unseen_set
 from lidpfn.model import three_choice_statistics
 from lidpfn.metrics import relative_error
 
@@ -21,7 +21,8 @@ def estimates(x):
                     ("L2N2", lambda: l2n2(x)),
                     ("MiND-ML", lambda: skdim.id.MiND_ML(D=100).fit(x).dimension_),
                     ("TLE", lambda: skdim.id.TLE().fit(x).dimension_),
-                    ("FCI", lambda: fci(x))):
+                    ("FCI", lambda: fci(x)),
+                    ("GeoMLE", lambda: geomle(np.unique(x, axis=0)))):
         try:
             out[name] = float(f())
         except Exception:
@@ -33,21 +34,25 @@ if __name__ == "__main__":
     args = parser(__doc__).parse_args()
     model = load_model(args)
     rows = []
-    families = unseen_set(500 if args.quick else 2500)
+    n = 500 if args.quick else 2500
+    first, second = unseen_set(n), further_unseen_set(n)
     if args.quick:
-        families = families[::6] + families[-2:]
-    for family, d, gen in families:
+        first, second = first[::6] + first[-2:], second[::9]
+    families = [(f, d, g, 1) for f, d, g in first] + [(f, d, g, 2) for f, d, g in second]
+    for family, d, gen, part in families:
         for seed in SEEDS[:1] if args.quick else SEEDS:
             x = gen(np.random.default_rng(seed * 1000 + int(10 * d)))
-            r = model.from_statistics(three_choice_statistics(x), 0.9)
-            rows.append(dict(family=family, d=d, sample=seed, D=x.shape[1], **estimates(x), **{"LID-PFN": r["estimate"]},
-                             lower=r["lower"], upper=r["upper"], log_sigma=r["log_sigma"]))
+            f3 = three_choice_statistics(x)
+            r = model.from_statistics(f3, 0.9)
+            rows.append(dict(family=family, d=d, part=part, sample=seed, D=x.shape[1], F3=f3, **estimates(x), **{"LID-PFN": r["estimate"]},
+                             lower=r["lower"], upper=r["upper"], log_error_size=r["log_error_size"]))
         print(family, d, flush=True)
     save(rows, path(args, "results", "unseen_families.pkl"))
     t = pd.DataFrame(rows)
     t["covered"] = (t.lower <= t.d) & (t.d <= t.upper)
-    names = ["LID-PFN", "TwoNN", "MLE", "GRIDE", "L2N2", "MiND-ML", "TLE", "FCI"]
-    manifolds = t[~t.family.isin(["Lorenz attractor", "Henon map"])].copy()
+    names = ["LID-PFN", "TwoNN", "MLE", "GRIDE", "L2N2", "MiND-ML", "TLE", "FCI", "GeoMLE"]
+    everything = t[~t.family.isin(["Lorenz attractor", "Henon map"])].copy()
+    manifolds = everything[everything.part == 1].copy()
     for e in names:
         manifolds[e + "_err"] = 100 * relative_error(manifolds[e], manifolds.d)
     manifolds["range"] = pd.cut(manifolds.d, [0, 6, 12, 100], labels=["d<=6", "6<d<=12", "d>12"])
@@ -55,8 +60,23 @@ if __name__ == "__main__":
     table.loc["all"] = manifolds[[e + "_err" for e in names] + ["covered"]].mean()
     table.round(3).to_csv(path(args, "results", "unseen_families.csv"))
     print(table.round(2).to_string())
-    large = (manifolds["LID-PFN_err"] > 20).astype(int)
-    if large.nunique() == 2:
-        print("manifold families: coverage of the 90%% intervals %.1f%%, area under the ROC curve of the interval width for errors above 20%%: %.3f"
-              % (100 * manifolds.covered.mean(), roc_auc_score(large, manifolds.log_sigma)))
+    for label, m in (("first set of dimensions", everything[everything.part == 1]), ("both sets of dimensions", everything)):
+        large = np.asarray(100 * relative_error(m["LID-PFN"], m.d) > 20, int)
+        print("%s: coverage of the 90%% intervals %.1f%%" % (label, 100 * m.covered.mean()))
+        if len(np.unique(large)) == 2:
+            print("  area under the ROC curve of the interval width for errors above 20%%: %.3f" % roc_auc_score(large, m.log_error_size))
     print(t[t.family.isin(["Lorenz attractor", "Henon map"])].groupby("family")[names + ["lower", "upper"]].mean().round(3).to_string())
+    # both sets of dimensions, up to dimension 12: paired difference to TwoNN over manifolds
+    small = everything[everything.d <= 12].copy()
+    for e in names:
+        small[e + "_err"] = 100 * relative_error(small[e], small.d)
+    per = small.groupby(["part", "family", "d"])[[e + "_err" for e in names]].mean().reset_index()
+    rows = []
+    for part, g in (("first set", per[per.part == 1]), ("further dimensions", per[per.part == 2]), ("both", per)):
+        diff = (g["LID-PFN_err"] - g["TwoNN_err"]).values
+        rng = np.random.default_rng(0)
+        boot = [diff[rng.integers(0, len(diff), len(diff))].mean() for _ in range(4000)]
+        rows.append(dict(manifolds=part, n=len(g), difference_to_TwoNN=diff.mean(), low=np.quantile(boot, 0.025),
+                         high=np.quantile(boot, 0.975), **{e: g[e + "_err"].mean() for e in names}))
+    pd.DataFrame(rows).round(3).to_csv(path(args, "results", "unseen_families_up_to_12.csv"), index=False)
+    print(pd.DataFrame(rows).round(2).to_string(index=False))

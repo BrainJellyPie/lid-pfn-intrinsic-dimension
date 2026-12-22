@@ -4,7 +4,7 @@ import pandas as pd
 import skdim
 
 from common import parser, path, save, load_model, benchmark_samples
-from lidpfn.baselines import l2n2
+from lidpfn.classical_estimators import l2n2
 from lidpfn.model import three_choice_statistics
 from lidpfn.metrics import relative_error
 

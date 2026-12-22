@@ -1,6 +1,7 @@
 """Distance statistics of a point cloud (41 numbers that depend only on distances and on N)."""
 import numpy as np
 from scipy.special import digamma
+from sklearn.metrics import pairwise_distances
 from sklearn.neighbors import NearestNeighbors
 
 KMAX = 96
@@ -18,7 +19,12 @@ LOGLOG = [37, 38, 39, 40]
 ANCHOR = [0, 2, 4, 6, 12, 14, 16, 18]          # likelihood k = 4, 8, 16, 32 and ratio k = 1, 2, 4, 8
 
 
-def _log_neighbor_distances(x, centers, k):
+def _log_neighbor_distances(x, centers, k, times=None, window=0.0):
+    if times is not None:                          # leave out neighbors that were recorded within the time window
+        dist = pairwise_distances(x[centers], x)
+        dist[np.abs(times[centers][:, None] - times[None, :]) <= window] = np.inf
+        dist = np.sort(np.partition(dist, k - 1, axis=1)[:, :k], axis=1)
+        return np.log(np.maximum(dist, 1e-12))
     nn = NearestNeighbors(n_neighbors=k + 1, algorithm="brute" if x.shape[1] > 10 else "auto").fit(x)
     dist, _ = nn.kneighbors(x[centers])
     return np.log(np.maximum(dist[:, 1:], 1e-12))
@@ -41,17 +47,18 @@ def _multiscale(logr, k_max):
     return out
 
 
-def distance_statistics(x, n_centers=1000, seed=0):
+def distance_statistics(x, n_centers=1000, seed=0, times=None, window=0.0):
     """Return the 41 distance statistics of the point cloud x (shape N x D).
 
-    Up to n_centers points are chosen at random as center points; seed fixes that choice.
+    Up to n_centers points are chosen at random as center points; seed fixes that choice. For a recorded trajectory,
+    times holds the time of every point, and points recorded within the time window do not count as neighbors.
     """
     rng = np.random.default_rng(seed)
     x = np.asarray(x, dtype=np.float64)
     n = x.shape[0]
     k_max = min(KMAX, n - 1)
     centers = rng.choice(n, size=min(n_centers, n), replace=False)
-    logr = _log_neighbor_distances(x, centers, k_max)
+    logr = _log_neighbor_distances(x, centers, k_max, times, window)
     f = _multiscale(logr, k_max) + [np.log(n)]
 
     kk = min(16, k_max)
@@ -68,7 +75,7 @@ def distance_statistics(x, n_centers=1000, seed=0):
         sub = rng.choice(n, ns, replace=False)
         xs = x[sub]
         ks = min(32, ns - 1)
-        lr = _log_neighbor_distances(xs, rng.choice(ns, min(500, ns), replace=False), ks)
+        lr = _log_neighbor_distances(xs, rng.choice(ns, min(500, ns), replace=False), ks, None if times is None else times[sub], window)
         for k in (8, 32):
             kk = min(k, ks)
             mm = (lr[:, kk - 1:kk] - lr[:, :kk - 1]).mean(axis=1)
