@@ -5,7 +5,7 @@ import skdim
 from sklearn.metrics import roc_auc_score
 
 from common import parser, path, save, load_model
-from lidpfn.classical_estimators import l2n2, fci, geomle
+from lidpfn.classical_estimators import danco_reused, l2n2, fci, geomle
 from lidpfn.families import unseen_set, further_unseen_set
 from lidpfn.model import three_choice_statistics
 from lidpfn.metrics import relative_error
@@ -44,13 +44,13 @@ if __name__ == "__main__":
             x = gen(np.random.default_rng(seed * 1000 + int(10 * d)))
             f3 = three_choice_statistics(x)
             r = model.from_statistics(f3, 0.9)
-            rows.append(dict(family=family, d=d, part=part, sample=seed, D=x.shape[1], F3=f3, **estimates(x), **{"LID-PFN": r["estimate"]},
+            rows.append(dict(family=family, d=d, part=part, sample=seed, D=x.shape[1], F3=f3, DANCo=danco_reused(x), **estimates(x), **{"LID-PFN": r["estimate"]},
                              lower=r["lower"], upper=r["upper"], log_error_size=r["log_error_size"]))
         print(family, d, flush=True)
     save(rows, path(args, "results", "unseen_families.pkl"))
     t = pd.DataFrame(rows)
     t["covered"] = (t.lower <= t.d) & (t.d <= t.upper)
-    names = ["LID-PFN", "TwoNN", "MLE", "GRIDE", "L2N2", "MiND-ML", "TLE", "FCI", "GeoMLE"]
+    names = ["LID-PFN", "TwoNN", "MLE", "GRIDE", "L2N2", "MiND-ML", "TLE", "FCI", "GeoMLE", "DANCo"]
     everything = t[~t.family.isin(["Lorenz attractor", "Henon map"])].copy()
     manifolds = everything[everything.part == 1].copy()
     for e in names:
@@ -66,7 +66,7 @@ if __name__ == "__main__":
         if len(np.unique(large)) == 2:
             print("  area under the ROC curve of the interval width for errors above 20%%: %.3f" % roc_auc_score(large, m.log_error_size))
     print(t[t.family.isin(["Lorenz attractor", "Henon map"])].groupby("family")[names + ["lower", "upper"]].mean().round(3).to_string())
-    # both sets of dimensions, up to dimension 12: paired difference to TwoNN over manifolds
+    # up to dimension 12: paired difference to TwoNN, with intervals over manifolds and over families
     small = everything[everything.d <= 12].copy()
     for e in names:
         small[e + "_err"] = 100 * relative_error(small[e], small.d)
@@ -76,7 +76,10 @@ if __name__ == "__main__":
         diff = (g["LID-PFN_err"] - g["TwoNN_err"]).values
         rng = np.random.default_rng(0)
         boot = [diff[rng.integers(0, len(diff), len(diff))].mean() for _ in range(4000)]
-        rows.append(dict(manifolds=part, n=len(g), difference_to_TwoNN=diff.mean(), low=np.quantile(boot, 0.025),
-                         high=np.quantile(boot, 0.975), **{e: g[e + "_err"].mean() for e in names}))
+        by_family = [d.values for _, d in pd.Series(diff).groupby(g.family.values)]
+        over = [np.concatenate([by_family[i] for i in rng.integers(0, len(by_family), len(by_family))]).mean() for _ in range(4000)]
+        rows.append(dict(manifolds=part, n=len(g), difference_to_TwoNN=diff.mean(), low=np.quantile(boot, 0.025), high=np.quantile(boot, 0.975),
+                         low_over_families=np.quantile(over, 0.025), high_over_families=np.quantile(over, 0.975),
+                         **{e: g[e + "_err"].mean() for e in names}))
     pd.DataFrame(rows).round(3).to_csv(path(args, "results", "unseen_families_up_to_12.csv"), index=False)
     print(pd.DataFrame(rows).round(2).to_string(index=False))

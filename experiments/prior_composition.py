@@ -1,4 +1,4 @@
-"""Single models trained without strongly stretched manifolds or with another distribution of the dimension.
+"""Single models trained without strongly stretched manifolds, with lower weights of them or with another distribution of the dimension.
 
 The errors are averaged over the seeds; the simulated systems are averaged over the systems.
 """
@@ -47,19 +47,28 @@ if __name__ == "__main__":
     args = parser(__doc__).parse_args()
     folder = path(args, "training", "")
     tr, va, te = load_manifolds(folder, DIVISION["train"]), load_manifolds(folder, [DIVISION["stopping"]]), load_manifolds(folder, [DIVISION["test"]])
+    cp = load_manifolds(folder, [DIVISION["comparison"]])
     keep = tr["stretch"] != "strong"
     sets, rows = {k: v for k, v in all_sets(args).items() if v}, []
     systems = sorted({r["system"] for r in load(path(args, "results", "simulated_systems.pkl"))})
     for seed in range(1 if args.quick else 3):
-        for name in ("full prior", "without strong stretching", "uniform log d", "uniform d"):
+        for name in ("full prior", "without strong stretching", "strong stretching, weight 0.5", "strong stretching, weight 0.3",
+                     "strong stretching, weight 0.15", "uniform log d", "uniform d"):
             part = {k: v[keep] for k, v in tr.items()} if name == "without strong stretching" else tr
-            w = (weights(tr["Y"], name), weights(va["Y"], name)) if name.startswith("uniform") else (None, None)
+            w = (None, None)
+            if name.startswith("uniform"):
+                w = weights(tr["Y"], name), weights(va["Y"], name)
+            if "weight" in name:
+                w = [np.where(p["stretch"] == "strong", float(name.split()[-1]), 1.0) for p in (tr, va)]
+                w = [v / v.mean() for v in w]
             g = fit(part, va, seed, *w)
             row = dict(training=name, seed=seed)
             for label, items in sets.items():
                 row[label] = 100 * np.mean([abs(np.exp((c + g.predict(x)).mean()) - d) / d for d, (x, c) in ((d, model_inputs(f3)) for _, d, f3 in items)])
             x, c = model_inputs(te["F"])
             row["held-out synthetic"] = 100 * relative_error(np.exp(c + g.predict(x)), te["Y"]).mean()
+            x, c = model_inputs(cp["F"])
+            row["further synthetic"] = 100 * relative_error(np.exp(c + g.predict(x)), cp["Y"]).mean()
             row["simulated systems"] = np.mean([row[s] for s in systems])
             rows.append(row)
             print(seed, name, flush=True)

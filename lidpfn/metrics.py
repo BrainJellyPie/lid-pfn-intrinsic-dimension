@@ -1,6 +1,7 @@
 """Error measures and bootstrap intervals over whole manifolds or base images."""
 import numpy as np
 import pandas as pd
+from scipy.stats import wilcoxon
 
 
 def relative_error(est, true):
@@ -9,7 +10,7 @@ def relative_error(est, true):
 
 
 def summary(estimates, truth, clusters=None, n_boot=4000, ref="LID-PFN", seed=0):
-    """Per-estimator mean and median relative error, mean rank and bootstrap intervals.
+    """Errors, ranks, shares of correct integers, bias and bootstrap intervals of every estimator, and its comparison with ref.
 
     estimates: DataFrame (rows: data sets, columns: estimators); truth: array of true dimensions;
     clusters: resampling unit of each row (a manifold or a base image). An estimator without an estimate
@@ -18,6 +19,9 @@ def summary(estimates, truth, clusters=None, n_boot=4000, ref="LID-PFN", seed=0)
     err = estimates.apply(lambda c: relative_error(c.values, truth))
     ranks = err.rank(axis=1, method="average")
     out = pd.DataFrame({"mean_rel_err_%": 100 * err.mean(), "median_rel_err_%": 100 * err.median(), "mean_rank": ranks.mean()})
+    integer = np.maximum(1, np.floor(estimates + 0.5))
+    out["integer_correct_%"] = [100 * float((integer[c].values == np.asarray(truth)).mean()) for c in estimates]
+    out["mean_log2_ratio"] = [float(np.nanmean(np.log2(np.maximum(estimates[c].values, 1e-9) / np.asarray(truth, float)))) for c in estimates]
     rng = np.random.default_rng(seed)
     cl = np.arange(len(err)) if clusters is None else np.asarray(clusters)
     units = np.unique(cl)
@@ -34,6 +38,10 @@ def summary(estimates, truth, clusters=None, n_boot=4000, ref="LID-PFN", seed=0)
         out["error_ratio"] = err[ref].mean() / err.mean()
         out["ratio_low"] = np.quantile(ratio, 0.025, axis=0)
         out["ratio_high"] = np.quantile(ratio, 0.975, axis=0)
+        out["ref_closer_%"] = [100 * float((err[ref] < err[c]).mean()) for c in err]
+        per = err.groupby(cl).mean()
+        out["units_ref_lower"] = [int((per[ref] < per[c]).sum()) for c in err]
+        out["wilcoxon_p"] = [np.nan if c == ref else float(wilcoxon(per[ref], per[c]).pvalue) for c in err]
     return out.sort_values("mean_rel_err_%")
 
 

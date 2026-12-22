@@ -1,4 +1,5 @@
-"""Curvature-adjusted PCA on all test sets, with the neighborhood size chosen on the validation sample of the benchmark."""
+"""Curvature-adjusted PCA, expected simplex skewness (ESS), the corrected median FSA estimator and DANCo with the precomputed
+calibration on all test sets. The neighborhood size of curvature-adjusted PCA is chosen on the validation sample of the benchmark."""
 import itertools
 import numpy as np
 import pandas as pd
@@ -10,7 +11,7 @@ from further_shapes import SCALABLE, departures
 from sample_size_and_noise import SIZE_SEED, NOISE_SEED, REPLICATE_SEEDS
 from simulated_systems import SAMPLES
 from unseen_families import SEEDS as FAMILY_SAMPLES
-from lidpfn.classical_estimators import ca_pca
+from lidpfn.classical_estimators import ca_pca, corrected_fsa, danco_precomputed, ess
 from lidpfn.families import high_dimensional_set, unseen_set, further_unseen_set
 from lidpfn.systems import SYSTEMS
 
@@ -67,14 +68,16 @@ if __name__ == "__main__":
         if label != last:
             last = label
             print(label, flush=True)
-        rows.append(dict(data=label, manifold=name, sample=sample, d=d, **{"k=%d" % k: v for k, v in ca_pca(np.unique(x, axis=0)).items()}))
-    save(rows, path(args, "results", "curvature_adjusted_pca.pkl"))
+        x = np.unique(x, axis=0)
+        rows.append(dict(data=label, manifold=name, sample=sample, d=d, ESS=ess(x), **{"corrected FSA": corrected_fsa(x), "DANCo, precomputed": danco_precomputed(x)},
+                         **{"k=%d" % k: v for k, v in ca_pca(x).items()}))
+    save(rows, path(args, "results", "further_estimators.pkl"))
     t = pd.DataFrame(rows)
     sizes = [c for c in t.columns if c.startswith("k=")]
-    e = t[sizes].apply(lambda c: 100 * (c - t.d).abs() / t.d)
+    e = t[["ESS", "corrected FSA", "DANCo, precomputed"] + sizes].apply(lambda c: 100 * (c - t.d).abs() / t.d)
     table = e.groupby(t.data, sort=False).mean()
-    chosen = table.loc["validation sample"].idxmin()
-    table.insert(0, "chosen", table[chosen])
-    table.round(3).to_csv(path(args, "results", "curvature_adjusted_pca.csv"))
-    print("neighborhood size chosen on the validation sample:", chosen)
+    chosen = table.loc["validation sample", sizes].idxmin()
+    table.insert(0, "CA-PCA", table[chosen])
+    table.round(3).to_csv(path(args, "results", "further_estimators.csv"))
+    print("curvature-adjusted PCA, neighborhood size chosen on the validation sample:", chosen)
     print(table.round(1).to_string())

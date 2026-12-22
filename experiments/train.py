@@ -18,6 +18,8 @@ if __name__ == "__main__":
     model.fit_error_size(tr["F"], errors).calibrate(cal["F3"], cal["Y"])
     print("conformal quantiles", {a: round(q, 3) for a, q in model.quantiles.items()})
     model.save(path(args, "lidpfn_model.pkl"))
+    log_d = np.log(tr["Y"])
+    print("share of the variance of log d explained by the anchor: %.3f" % (1 - np.var(log_d - anchor_log(tr["F"])) / np.var(log_d)))
 
     # held-out synthetic manifolds (one choice of center points, as stored in the training set)
     te = load_manifolds(folder, [DIVISION["test"]])

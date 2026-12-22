@@ -49,16 +49,16 @@ Each script in `experiments/` belongs to one group of analyses and is started fr
 | 11 | `python experiments/unseen_families.py` | families and densities absent from the prior, two chaotic attractors |
 | 12 | `python experiments/fractal_sets.py` | products of Cantor sets with non-integer dimension |
 | 13 | `python experiments/recorded_data.py` | outliers, unequal noise and rounded values; error against dimension and sample size |
-| 14 | `python experiments/large_data.py` | 10,000 and 20,000 points |
+| 14 | `python experiments/large_data.py` | 10,000 and 20,000 points, with intervals |
 | 15 | `python experiments/further_checks.py` | flat cubes, dimensions above the prior and variation over the choice of center points |
 | 16 | `python experiments/statistics_by_scale.py` | ratio estimate at every neighborhood size for five types of manifolds |
 | 17 | `python experiments/components.py` | models with one part removed or changed, size of the training set, other regression models |
 | 18 | `python experiments/intervals.py` | coverage and width of the intervals, other constructions, detection of large errors, recalibration |
 | 19 | `python experiments/stronger_noise.py` | prior extended to stronger noise |
 | 20 | `python experiments/further_shapes.py` | prior extended to further shapes and densities, grid of departures, one unseen family left out |
-| 21 | `python experiments/prior_composition.py` | models without strong stretching or with another distribution of the dimension |
+| 21 | `python experiments/prior_composition.py` | models without strong stretching, with lower weights of the strongly stretched manifolds or with another distribution of the dimension |
 | 22 | `python experiments/further_comparisons.py --data DATA` | GeoMLE on further test sets, median of the classical estimates, likelihood interval of TwoNN |
-| 23 | `python experiments/curvature_adjusted_pca.py --data DATA` | curvature-adjusted PCA on all test sets |
+| 23 | `python experiments/further_estimators.py --data DATA` | curvature-adjusted PCA, expected simplex skewness, corrected FSA and DANCo with the precomputed calibration on all test sets |
 | 24 | `python experiments/digits.py --data DATA` | digit classes of MNIST at four sample sizes and joined data sets |
 | 25 | `python experiments/rounded_estimates.py` | estimates rounded to the nearest integer on all test sets |
 
@@ -82,7 +82,7 @@ COIL-100 is distributed by the Columbia Object Image Library (https://www.cs.col
 
 ## Random numbers
 
-All random draws are reproducible. File `c` of the synthetic manifolds is drawn with seed 60000 + `c`, where `c` runs from 0 to 29 and from 46 to 59, and the files of the alternative prior with seed 50000 + `c`. The seeds of the test data are given in each script. The only exception is the KNN estimator of scikit-dimension, which draws random subsets without a seed in its standard form.
+All random draws are reproducible. File `c` of the synthetic manifolds is drawn with seed 60000 + `c`, where `c` runs from 0 to 29 and from 46 to 59 (the numbers in between are not used), and the files of the alternative prior with seed 50000 + `c`. The seeds of the test data are given in each script. The only exception is the KNN estimator of scikit-dimension, which draws random subsets without a seed in its standard form.
 
 ## Files
 
@@ -91,7 +91,8 @@ lidpfn/
   prior.py                 synthetic prior
   statistics.py            the 41 distance statistics and the anchor
   model.py                 correction model, model of the error size, conformal intervals
-  classical_estimators.py  estimators of scikit-dimension, L2N2, FCI, GeoMLE and curvature-adjusted PCA
+  classical_estimators.py  estimators of scikit-dimension, L2N2, FCI, GeoMLE, ESS, corrected FSA
+                           and curvature-adjusted PCA
   images.py                image manifolds with a known number of free parameters
   systems.py               simulated physical, molecular and neural systems
   families.py              manifold families absent from the prior

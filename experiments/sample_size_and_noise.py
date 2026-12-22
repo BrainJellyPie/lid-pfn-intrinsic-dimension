@@ -14,7 +14,7 @@ SIZE_SEED, NOISE_SEED = 11, 13
 REPLICATE_SEEDS = (101, 102, 103, 104)
 GAUSSIAN = (0.0145, 0.05)       # standard deviations; the first equals that of uniform noise of width 0.05
 REPLICATE_ESTIMATORS = ("LID-PFN", "TwoNN", "MLE", "GRIDE", "L2N2", "MiND-ML")
-TABLE_SETTINGS = (("N", 300, 0.0), ("noise", 2500, 0.05))      # settings of Table 1, for which TLE and MADA are computed as well
+OTHERS = ("Anchor", "TLE", "MADA", "MOM", "CorrInt", "FisherS", "lPCA", "KNN")
 
 
 def replicate_estimates(x):
@@ -53,23 +53,22 @@ if __name__ == "__main__":
             single.append(dict(setting=kind, N=n, sigma=sigma, seed=seed, manifold=name, d=d, F3=f3, **est,
                                **lidpfn_columns(model, f3)))
             replicates.append(dict(setting=kind, N=n, sigma=sigma, sample=seed, manifold=name, d=d, GeoMLE=geomle(x),
-                             **{e: single[-1][e] for e in REPLICATE_ESTIMATORS + ("Anchor", "DANCo", "TLE", "MADA") if e in single[-1]}))
+                                   **{e: single[-1][e] for e in REPLICATE_ESTIMATORS + ("DANCo",) + OTHERS if e in single[-1]}))
         for rseed in rep_seeds:
             for name, d, x in benchmark_samples(rseed, n, sigma, unique=False, limit=limit):
-                r, f3 = replicate_estimates(x), three_choice_statistics(x)
+                r, f3 = classical_estimates(x, skip=("DANCo",))[0], three_choice_statistics(x)
                 fit = model.from_statistics(f3)
                 r.update({"LID-PFN": fit["estimate"], "Anchor": fit["anchor"], "F3": f3, "GeoMLE": geomle(np.unique(x, axis=0))})
                 if n <= 2500:
                     r["DANCo"] = danco_reused(x, x.shape[1])
-                if (kind, n, sigma) in TABLE_SETTINGS:
-                    r.update(TLE=float(skdim.id.TLE().fit(x).dimension_), MADA=float(skdim.id.MADA().fit(x).dimension_))
                 replicates.append(dict(setting=kind, N=n, sigma=sigma, sample=rseed, manifold=name, d=d, **r))
         print(kind, n, sigma, flush=True)
     for sigma in GAUSSIAN[:1] if args.quick else GAUSSIAN:
         for seed in (NOISE_SEED,) + tuple(rep_seeds):
             for name, d, x in benchmark_samples(seed, 2500, sigma, unique=False, limit=limit, noise_type="normal"):
                 r, f3 = replicate_estimates(x), three_choice_statistics(x)
-                r.update({"LID-PFN": model.from_statistics(f3)["estimate"], "F3": f3, "GeoMLE": geomle(np.unique(x, axis=0))})
+                r.update({"LID-PFN": model.from_statistics(f3)["estimate"], "F3": f3, "GeoMLE": geomle(np.unique(x, axis=0)),
+                          "DANCo": danco_reused(x, x.shape[1])})
                 replicates.append(dict(setting="Gaussian noise", N=2500, sigma=sigma, sample=seed, manifold=name, d=d, **r))
         print("Gaussian noise", sigma, flush=True)
     save(single, path(args, "results", "sample_size_and_noise.pkl"))
@@ -85,7 +84,7 @@ if __name__ == "__main__":
         r["DANCo"] = np.nan
     for e in REPLICATE_ESTIMATORS + ("GeoMLE", "DANCo"):
         r[e + "_err"] = relative_error(r[e], r.d)
-    five = [e for e in REPLICATE_ESTIMATORS + ("GeoMLE", "Anchor", "DANCo", "TLE", "MADA") if e in r]
+    five = [e for e in REPLICATE_ESTIMATORS + ("GeoMLE", "DANCo") + OTHERS if e in r]
     means = r[five].apply(lambda c: 100 * relative_error(c, r.d)).groupby([r.setting, r.N, r.sigma]).mean()
     means.round(3).to_csv(path(args, "results", "five_samples.csv"))
     print(means.round(2).to_string())

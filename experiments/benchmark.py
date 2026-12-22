@@ -3,7 +3,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from common import (parser, path, save, load, load_model, benchmark_samples, lidpfn_columns,
+from common import (parser, path, save, load_model, benchmark_samples, lidpfn_columns,
                     BENCH_VALIDATION_SEED, BENCH_TEST_SEEDS)
 from lidpfn.classical_estimators import classical_estimates, tuning_options, l2n2_calibration
 from lidpfn.model import three_choice_statistics

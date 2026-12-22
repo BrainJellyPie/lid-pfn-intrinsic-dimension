@@ -161,7 +161,6 @@ def ca_pca(x, neighbors=CA_PCA_NEIGHBORS, n_points=500, max_dim=100, seed=0):
     sizes = [k for k in neighbors if k + 1 < n]
     base = rng.choice(n, min(n_points, n), replace=False)
     dist, index = NearestNeighbors(n_neighbors=max(sizes) + 2, algorithm="brute" if ambient > 10 else "auto").fit(x).kneighbors(x[base])
-    dims = np.arange(1, min(ambient, max_dim) + 1)
     gram = x @ x.T if ambient >= min(sizes) else None
     out = {}
     for k in sizes:
@@ -175,6 +174,7 @@ def ca_pca(x, neighbors=CA_PCA_NEIGHBORS, n_points=500, max_dim=100, seed=0):
             y = x[near] - x[near].mean(axis=1, keepdims=True)
             small = y.transpose(0, 2, 1) @ y
         ev = np.maximum(np.linalg.eigvalsh(small)[:, ::-1], 0) / (k - 1) / np.maximum(r, 1e-12)[:, None] ** 2
+        dims = np.arange(1, min(ambient, max_dim, k) + 1)       # k neighbors span at most k dimensions
         lam = np.zeros((len(base), max(len(dims), ev.shape[1])))
         lam[:, :ev.shape[1]] = ev
         first, second = np.cumsum(lam, axis=1)[:, dims - 1], np.cumsum(lam ** 2, axis=1)[:, dims - 1]
@@ -183,6 +183,74 @@ def ca_pca(x, neighbors=CA_PCA_NEIGHBORS, n_points=500, max_dim=100, seed=0):
         norm = np.sqrt(np.maximum(second - 2 * shift * first + dims * shift ** 2, 0))
         out[k] = float(dims[np.argmin(norm + 2 * tail, axis=1)].mean())
     return out
+
+
+# ---------------------------------------------------------------- corrected median FSA (Benko and colleagues)
+_FSA_CAL = {}
+FSA_DIMENSIONS = (2, 3, 4, 5, 6, 8, 10, 13, 17, 22, 28, 35, 45, 55, 67, 80)
+
+
+def median_fsa(first, second):
+    """Median over the points of log 2 / log(R_2k / R_k)."""
+    ratio = np.maximum(np.log(np.maximum(second, 1e-300)) - np.log(np.maximum(first, 1e-300)), 1e-12)
+    return float(np.median(np.log(2) / ratio))
+
+
+def _neighbor_pair(x, k):
+    dist, _ = NearestNeighbors(n_neighbors=2 * k + 1, algorithm="brute" if x.shape[1] > 10 else "auto").fit(x).kneighbors(x)
+    return dist[:, k], dist[:, 2 * k]
+
+
+def fsa_calibration(n, k=5, reps=15, seed=0):
+    """Least-squares fit of log(D / d) on the powers -1, 1, 2 and 3 of the median d for uniform cubes of dimension D with n points."""
+    if (n, k) not in _FSA_CAL:
+        rng = np.random.default_rng(seed)
+        d, true = [], []
+        for dim in FSA_DIMENSIONS:
+            for _ in range(reps):
+                d.append(median_fsa(*_neighbor_pair(rng.random((n, dim)), k)))
+                true.append(dim)
+        d, true = np.array(d), np.array(true, float)
+        coef = np.linalg.lstsq(np.stack([1 / d, d, d ** 2, d ** 3], 1), np.log(true / d), rcond=None)[0]
+        _FSA_CAL[(n, k)] = coef, d.max()
+    return _FSA_CAL[(n, k)]
+
+
+def corrected_fsa(x, k=5, sizes=(300, 500, 1000, 2000, 2500)):
+    """Median FSA estimate with the finite-sample correction fitted on cubes of the closest sample size."""
+    d = median_fsa(*_neighbor_pair(x, k))
+    coef, top = fsa_calibration(min(sizes, key=lambda n: abs(np.log(n / len(x)))), k)
+    e = min(d, top)                                     # no extrapolation of the polynomial above the fitted range
+    return float(d * np.exp(coef @ np.array([1 / e, e, e ** 2, e ** 3])))
+
+
+def ess(x, k=100, batch=100):
+    """Expected simplex skewness (Johnsson, Soneson and Fontes) for pairs of centered neighbors; mean of the estimates at all points.
+
+    Same result as scikit-dimension with its standard parameters, computed from inner products.
+    """
+    n = np.arange(1, 1001)
+    reference = np.r_[0.0, np.exp(2 * gammaln(n[1:] / 2) - gammaln((n[1:] + 1) / 2) - gammaln((n[1:] - 1) / 2))]
+    k = min(k, len(x) - 1)
+    near = NearestNeighbors(n_neighbors=k + 1, algorithm="brute" if x.shape[1] > 10 else "auto").fit(x).kneighbors(x)[1][:, 1:]
+    upper = np.triu_indices(k, 1)
+    centered = x - x.mean(axis=0)
+    inner = centered @ centered.T if x.shape[1] > 2 * k else None
+    skewness = []
+    for i in range(0, len(x), batch):
+        ix = near[i:i + batch]
+        if inner is None:
+            y = x[ix] - x[ix].mean(axis=1, keepdims=True)
+            gram = y @ y.transpose(0, 2, 1)
+        else:                                           # many variables: center the inner products of the points instead
+            g = inner[ix[:, :, None], ix[:, None, :]]
+            m = g.mean(axis=1, keepdims=True)
+            gram = g - m - m.transpose(0, 2, 1) + g.mean(axis=(1, 2), keepdims=True)
+        square = np.einsum("nii->ni", gram)
+        product = (square[:, :, None] * square[:, None, :])[:, upper[0], upper[1]]
+        area = np.sqrt(np.maximum(product - gram[:, upper[0], upper[1]] ** 2, 0))
+        skewness.append(area.sum(axis=1) / np.sqrt(product).sum(axis=1))
+    return float(np.interp(np.concatenate(skewness), reference, n).mean())
 
 
 # ---------------------------------------------------------------- all classical estimators, and their options for tuning

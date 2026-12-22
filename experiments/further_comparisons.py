@@ -45,7 +45,7 @@ if __name__ == "__main__":
             "benchmark": [(d, x) for s in (BENCH_TEST_SEEDS[:1] if args.quick else BENCH_TEST_SEEDS)
                           for _, d, x in benchmark_samples(s, 2500, limit=limit)]}
     rows = []
-    for name in list(sets) + ["balanced", "original_range"]:
+    for name in list(sets) + ["balanced", "further_bases", "original_range"]:
         data = sets[name] if name in sets else image_sets(args, name)
         g, cov = [], []
         for d, x in data:
@@ -57,7 +57,8 @@ if __name__ == "__main__":
                          **{"TwoNN interval %d%%" % round(100 * lv): 100 * c for lv, c in zip(LEVELS, np.mean(cov, axis=0))}))
         print(name, flush=True)
     t = pd.DataFrame(rows).set_index("data")
-    for name, fn in (("benchmark", "benchmark.pkl"), ("balanced", "images_balanced.pkl"), ("original_range", "images_original_range.pkl")):
+    for name, fn in (("benchmark", "benchmark.pkl"), ("balanced", "images_balanced.pkl"),
+                     ("further_bases", "images_further_bases.pkl"), ("original_range", "images_original_range.pkl")):
         full = path(args, "results", fn)
         if not os.path.exists(full):
             continue

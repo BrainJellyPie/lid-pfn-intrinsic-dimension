@@ -12,7 +12,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from lidpfn.model import LIDPFN, three_choice_statistics
+from lidpfn.model import LIDPFN
 
 FIRST_SEED = 60000            # file c of the synthetic manifolds is drawn with seed FIRST_SEED + c
 FILE_SIZE = 1000              # manifolds per file

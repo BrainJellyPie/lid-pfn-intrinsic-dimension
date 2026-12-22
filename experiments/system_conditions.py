@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from common import parser, path, save, load_model
-from system_variants import NAMES, evaluate, report
+from system_variants import evaluate, report
 from lidpfn.systems import (SYSTEMS, pendulum, pendulum_flow, pendulum_frame, kdv_wave, chain_distances)
 from sample_size_and_noise import replicate_estimates
 

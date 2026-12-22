@@ -6,7 +6,7 @@ import pandas as pd
 from common import parser, path, save, load_model, benchmark_samples, lidpfn_columns
 from sample_size_and_noise import replicate_estimates
 from system_variants import evaluate, report
-from lidpfn.classical_estimators import l2n2
+from lidpfn.classical_estimators import geomle, l2n2
 from lidpfn.metrics import relative_error
 from lidpfn.model import three_choice_statistics
 from lidpfn.prior import sample_manifold
@@ -36,6 +36,10 @@ def with_outliers(x, rng):
     return y
 
 
+def with_geomle(model, x):
+    return dict(GeoMLE=geomle(np.unique(x, axis=0)), **evaluate(model, x))
+
+
 if __name__ == "__main__":
     args = parser(__doc__).parse_args()
     model, rows = load_model(args), []
@@ -43,14 +47,15 @@ if __name__ == "__main__":
         for name, d, x in benchmark_samples(s, 400 if args.quick else 2500, unique=False, limit=4 if args.quick else None):
             rng = np.random.default_rng([s, int(d), len(name)])
             info = dict(manifold=name, d=d, sample=s)
-            rows.append(dict(data="unequal noise", **info, **evaluate(model, unequal_noise(x, rng))))
+            rows.append(dict(data="unequal noise", **info, **with_geomle(model, unequal_noise(x, rng))))
             y = rounded(x)
-            rows.append(dict(data="rounded, repeated points removed", **info, **evaluate(model, y)))
+            rows.append(dict(data="rounded, repeated points removed", **info, **with_geomle(model, y)))
             rows.append(dict(data="rounded, repeated points kept", **info, **replicate_estimates(y), **lidpfn_columns(model, three_choice_statistics(y))))
-            rows.append(dict(data="outliers", **info, **evaluate(model, with_outliers(x, rng))))
+            rows.append(dict(data="outliers", **info, **with_geomle(model, with_outliers(x, rng))))
         print(s, flush=True)
     save(rows, path(args, "results", "recorded_data.pkl"))
-    report(rows, ["data"], path(args, "results", "recorded_data.csv"))
+    t = report(rows, ["data"], path(args, "results", "recorded_data.csv"))
+    print("GeoMLE", pd.Series(100 * relative_error(t.GeoMLE, t.d)).groupby(t.data).mean().round(2).to_dict())
 
     rows = []
     for s in range(1 if args.quick else 5):

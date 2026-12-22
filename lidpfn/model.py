@@ -3,7 +3,7 @@ import pickle
 import warnings
 import numpy as np
 
-from .statistics import (ANCHOR, LOG_ESTIMATES, SPREADS, LOG_N, MEDIAN_16, IQR_16, SUBSAMPLE, LOGLOG,
+from .statistics import (LOG_ESTIMATES, SPREADS, LOG_N, MEDIAN_16, IQR_16, SUBSAMPLE, LOGLOG,
                          anchor_log, distance_statistics)
 from .prior import sample_manifold
 

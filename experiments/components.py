@@ -143,6 +143,10 @@ if __name__ == "__main__":
                     ix = np.sort(rng.choice(n, size, replace=False))
                     train_and_test("training size %d" % size, seed, part(ix))
                     train_and_test("training size %d, without anchor" % size, seed, part(ix), without_anchor)
+                    if size == sizes[0]:                         # one fifth of the smallest training set for early stopping
+                        k = size - size // 5
+                        train_and_test("training size %d, including early stopping" % size, seed,
+                                       (tr["F"][ix[:k]], tr["Y"][ix[:k]], tr["F"][ix[k:]], tr["Y"][ix[k:]]))
 
     five = pd.DataFrame(rows)
     save(rows, path(args, "results", "components.pkl"))
